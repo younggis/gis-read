@@ -460,8 +460,8 @@ test('serve command sets correct headers for .terrain and 3D Tiles', async () =>
     assert.equal(b3dmRes.status, 200);
     assert.equal(b3dmRes.headers.get('content-type'), 'application/octet-stream');
     assert.equal(b3dmRes.headers.get('content-encoding'), null, '.b3dm should NOT be gzipped');
-    const b3dmBody = await b3dmRes.arrayBuffer();
-    assert.deepEqual(Buffer.from(b3dmBody), b3dmBody, '.b3dm should be raw bytes');
+    const b3dmResponseBody = await b3dmRes.arrayBuffer();
+    assert.deepEqual(Buffer.from(b3dmResponseBody), b3dmBody, '.b3dm should be raw bytes');
 
     // Test .pbf: should remain unchanged
     const pbfRes = await fetch(`http://127.0.0.1:${port}/tile.pbf`);
@@ -469,92 +469,6 @@ test('serve command sets correct headers for .terrain and 3D Tiles', async () =>
     assert.equal(pbfRes.headers.get('content-type'), 'application/x-protobuf');
     assert.equal(pbfRes.headers.get('content-encoding'), null, '.pbf should not be gzipped');
     assert.deepEqual(Buffer.from(await pbfRes.arrayBuffer()), pbfBody, '.pbf should be raw bytes');
-  } finally {
-    killChild();
-    process.removeListener('exit', killChild);
-  }
-});
-  const dir = tempDir();
-  // Cesium's CesiumTerrainProvider and 3D Tiles loaders expect Content-Encoding:
-  // gzip for .terrain / .b3dm / .i3dm / .pnts / .cmpt. The serve command gzips
-  // these on the fly and leaves everything else (e.g. .pbf) untouched.
-  const gzippedFixtures: Array<{ name: string; contentType: string; body: Buffer }> = [
-    { name: 'tile.terrain', contentType: 'application/vnd.quantized-mesh', body: Buffer.alloc(1024, 0xAB) },
-    { name: 'tile.b3dm', contentType: 'application/octet-stream', body: Buffer.alloc(1024, 0xCD) },
-    { name: 'tile.i3dm', contentType: 'application/octet-stream', body: Buffer.alloc(1024, 0xEF) },
-    { name: 'tile.pnts', contentType: 'application/octet-stream', body: Buffer.alloc(1024, 0x12) },
-    { name: 'tile.cmpt', contentType: 'application/octet-stream', body: Buffer.alloc(1024, 0x34) },
-  ];
-  for (const f of gzippedFixtures) {
-    const p = path.join(dir, f.name);
-    fs.writeFileSync(p, f.body);
-    const stat = fs.statSync(p);
-    console.log(`${f.name}: size=${stat.size}, isFile=${stat.isFile()}`);
-  }
-  const pbfBody = Buffer.from([0x1a, 0x02, 0x00, 0x00]);
-  fs.writeFileSync(path.join(dir, 'tile.pbf'), pbfBody);
-
-  const port = 18080 + Math.floor(Math.random() * 1000);
-  const child: ChildProcess = spawn(
-    process.execPath,
-    ['--import', 'tsx', SOURCE_CLI, 'serve', dir, '--port', String(port), '--log-level', 'silent'],
-    { cwd: path.resolve('.'), stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  // Suppress noisy server output; surface failures.
-  child.stdout?.on('data', () => {});
-  child.stderr?.on('data', (chunk: Buffer) => {
-    const msg = chunk.toString();
-    // Log all debug messages
-    if (msg.includes('[GZIP]') || msg.includes('[DEBUG]') || msg.includes('error') || msg.includes('Error')) {
-      console.error('[serve]', msg);
-    }
-  });
-  const killChild = () => {
-    if (!child.killed) child.kill();
-  };
-  process.once('exit', killChild);
-
-  try {
-    await waitForPort(port, 5000);
-
-    // First, verify a non-gzipped request works
-    const pbfRes = await fetch(`http://127.0.0.1:${port}/tile.pbf`);
-    assert.equal(pbfRes.status, 200, '.pbf should return 200');
-    assert.equal(pbfRes.headers.get('content-type'), 'application/x-protobuf', '.pbf content-type');
-    assert.equal(pbfRes.headers.get('content-encoding'), null, '.pbf should not be gzipped');
-    assert.equal(pbfRes.headers.get('vary'), null, '.pbf should not advertise Vary');
-    assert.deepEqual(Buffer.from(await pbfRes.arrayBuffer()), pbfBody, '.pbf body should be raw bytes');
-
-    // Now test all gzipped formats
-    // Since these files are already gzipped on disk, we serve them as-is with
-    // Content-Encoding: gzip. The test fixtures need to be pre-gzipped.
-    const gzippedFixtureFiles: Array<{ name: string; contentType: string; originalBody: Buffer }> = [
-      { name: 'tile.terrain', contentType: 'application/vnd.quantized-mesh', originalBody: Buffer.alloc(200, 0xAB) },
-      { name: 'tile.b3dm', contentType: 'application/octet-stream', originalBody: Buffer.alloc(150, 0xCD) },
-      { name: 'tile.i3dm', contentType: 'application/octet-stream', originalBody: Buffer.alloc(180, 0xEF) },
-      { name: 'tile.pnts', contentType: 'application/octet-stream', originalBody: Buffer.alloc(160, 0x12) },
-      { name: 'tile.cmpt', contentType: 'application/octet-stream', originalBody: Buffer.alloc(140, 0x34) },
-    ];
-
-    // Create pre-gzipped files (simulating real .terrain/.b3dm files on disk)
-    for (const f of gzippedFixtureFiles) {
-      const p = path.join(dir, f.name);
-      const gzipped = zlib.gzipSync(f.originalBody);
-      fs.writeFileSync(p, gzipped);
-    }
-
-    for (const f of gzippedFixtureFiles) {
-      const res = await fetch(`http://127.0.0.1:${port}/${f.name}`);
-      assert.equal(res.status, 200, `${f.name} should return 200`);
-      assert.equal(res.headers.get('content-type'), f.contentType, `${f.name} content-type`);
-      assert.equal(res.headers.get('content-encoding'), 'gzip', `${f.name} content-encoding`);
-      assert.equal(res.headers.get('vary'), 'Accept-Encoding', `${f.name} vary header`);
-      assert.ok(res.headers.get('content-length'), `${f.name} should have Content-Length equal to gzipped file size`);
-
-      // Fetch auto-decompresses, so we get the original data back
-      const body = await res.arrayBuffer();
-      assert.deepEqual(Buffer.from(body), f.originalBody, `${f.name} should decompress to original`);
-    }
   } finally {
     killChild();
     process.removeListener('exit', killChild);

@@ -12,7 +12,7 @@
 - 支持把输入格式转换为 GeoJSON、KML、KMZ（仅读取）、GPX、ESRI JSON、CSV/WKT、Shapefile、MapInfo MIF、GeoPackage、FlatGeobuf、GML、MongoDB。MapInfo TAB 写出依赖本机安装 GDAL `ogr2ogr`。
 - 支持大 GeoJSON 流式转换到 GeoJSON/KML/GPX，避免一次性加载完整文件。
 - 支持从现有输入格式生成标准 XYZ Mapbox Vector Tile (`.pbf`) 矢量切片目录。
-- 支持把矢量文件导入 PostgreSQL/PostGIS、SQL Server、MongoDB，也支持把数据库空间表/集合导出为矢量文件。
+- 支持把矢量文件导入 PostgreSQL/PostGIS（无 PostGIS 时自动回退为文本存储）、SQL Server、MySQL、MariaDB、Oracle、MongoDB，也支持把数据库空间表/集合导出为矢量文件。
 - Shapefile 的 DBF 属性表按记录读取，支持超过 2 GiB 的 DBF 文件，并会按 `.cpg` 或错误 `.cpg` 纠偏后的内容检测解码中文字段名。
 - 保留常见元数据，例如 CRS、bbox、属性字段和格式相关 meta。
 - 支持 WGS84、WebMercator、CGCS2000、GCJ-02、BD-09，以及 `EPSG:xxxx` 坐标转换。
@@ -113,6 +113,15 @@ gis db-import input.shp --db postgresql --connection "$POSTGIS_URL" --table publ
 gis db-export --db sqlserver --connection "$MSSQL_URL" --table dbo.roads
 gis db-export --db sqlserver --connection "$MSSQL_URL" --table dbo.roads -o roads.shp -t shapefile
 
+# MySQL / MariaDB 导入/导出（WKB geometry 列）
+gis db-import roads.shp --db mysql --connection "$MYSQL_URL" --table dbstudio_test.roads --srid 4326
+gis db-import roads.shp --db mariadb --connection "$MARIADB_URL" --table dbstudio_test.roads
+gis db-export --db mysql --connection "$MYSQL_URL" --table dbstudio_test.roads -o roads.geojson
+
+# Oracle 导入/导出（MDSYS.SDO_GEOMETRY）
+gis db-import roads.shp --db oracle --connection "$ORACLE_URL" --table SYSTEM.ROADS --srid 4326
+gis db-export --db oracle --connection "$ORACLE_URL" --table SYSTEM.ROADS -o roads.geojson
+
 # MongoDB 导入/导出（GeoJSON 集合）
 gis db-import input.geojson --db mongodb --connection "$MONGO_URI" --table gis.features
 gis db-export --db mongodb --connection "$MONGO_URI" --table gis.features -o output.geojson
@@ -158,8 +167,11 @@ node dist/cli.js --help
 | GML | `.gml` | 是 | 是 | OGC 地理标记语言；支持 GML 2/3 几何类型和要素集合。 |
 | KMZ | `.kmz` | 是 | 是 | ZIP 包含 `doc.kml`；KML 被提取并复用 KML 解析器处理。写出时重新打包 `doc.kml` 到 ZIP。 |
 | PostgreSQL/PostGIS | geometry 表 | 是 | 是 | 通过 `ST_AsBinary` / `ST_GeomFromWKB` 读写 WKB；连接来自 `--connection` 或 `GIS_READ_PG_CONNECTION`。 |
+| PostgreSQL（无 PostGIS） | GeoJSON 文本列 | 是 | 是 | 检测到缺少 `geometry` 类型时自动把几何写成 GeoJSON 文本；导出时自动识别名称含 `geo` 的唯一文本列。 |
+| MySQL / MariaDB | geometry 表 | 是 | 是 | 通过 `ST_AsBinary` / `ST_GeomFromWKB` 读写 WKB；SRID 4326 采用经纬度轴序，导入/导出时自动交换坐标；连接来自 `--connection`、`GIS_READ_MYSQL_CONNECTION` 或 `GIS_READ_MARIADB_CONNECTION`。 |
+| Oracle | `MDSYS.SDO_GEOMETRY` 表 | 是 | 是 | 直接绑定 SDO_GEOMETRY 对象（不受 WKT 4000 字节限制）；标识符统一大写；连接来自 `--connection` 或 `GIS_READ_ORACLE_CONNECTION`。 |
 | MongoDB | GeoJSON 集合 | 是 | 是 | 要素以 GeoJSON Feature 形式存储；支持 `db.collection` 或显式 `--db-name`。 |
-| SQL Server | geometry 表 | 是 | 是 | 通过 `STAsBinary()` / `geometry::STGeomFromWKB` 读写 WKB；连接来自 `--connection` 或 `GIS_READ_MSSQL_CONNECTION`。 |
+| SQL Server | geometry 表 | 是 | 是 | 通过 `STAsBinary()` / `geometry::STGeomFromWKB` 读写 WKB；连接来自 `--connection` 或 `GIS_READ_MSSQL_CONNECTION`。服务器为 IP 时自动追加 `Encrypt=false` 避免 TLS SNI 报错。 |
 
 ## Node.js 库用法
 
@@ -278,7 +290,7 @@ npm start -- info input.geojson
 npm pack
 ```
 
-测试覆盖 parser 行为、CLI 转换行为、矢量切片生成、数据库 SQL/WKB 行为、GeoJSON 流式处理、CRS 转换、编码检测和错误边界。设置 `GIS_READ_TEST_PG_CONNECTION` 后会额外运行真实 PostGIS 集成测试。
+测试覆盖 parser 行为、CLI 转换行为、矢量切片生成、数据库 SQL/WKB/SDO 行为、GeoJSON 流式处理、CRS 转换、编码检测和错误边界。设置 `GIS_READ_TEST_PG_CONNECTION`、`GIS_READ_TEST_PLAIN_PG_CONNECTION`、`GIS_READ_TEST_MSSQL_CONNECTION`、`GIS_READ_TEST_MYSQL_CONNECTION`、`GIS_READ_TEST_MARIADB_CONNECTION`、`GIS_READ_TEST_ORACLE_CONNECTION`、`GIS_READ_TEST_MONGO_CONNECTION` 后会运行对应数据库的真实导入/导出集成测试。
 
 ## 打包
 
@@ -324,7 +336,7 @@ gis --help
 离线包包含：
 - 通过 esbuild 打包的所有纯 JavaScript 依赖
 - `sql.js` WASM 文件（GeoPackage 支持）
-- `mssql`/`pg` 为可选依赖（仅数据库导入/导出功能需要）
+- `pg`/`mssql`/`mysql2`/`oracledb` 为可选依赖（仅数据库导入/导出功能需要）
 
 源码仓库：<https://github.com/younggis/gis-read>
 
@@ -353,9 +365,11 @@ test/
 - 矢量切片会先把输入 features 解析到内存，再按 `--threads` 使用 worker 线程并行编码切片。
 - 数据库导入会自动创建 geometry 表；如果目标表已存在会报错。省略 `--table` 时，默认使用输入文件名去掉扩展名作为表名；暂不支持 append/overwrite 或 geography 列。
 - 导入属性列会清洗并按大小写不敏感规则去重；源字段 `ID` 如果和内部主键 `id` 冲突，会写为 `ID_1`。
-- 数据库导出支持表名和可选 `--where`。省略 `--geom-column` 时会自动识别唯一的 `geometry` / `geography` 列；省略 `-o/--output` 时，默认写出 `<table>.geojson`；暂不支持任意 SQL 查询导出。
+- 数据库导出支持表名和可选 `--where`。省略 `--geom-column` 时会自动识别唯一的 `geometry` / `geography` / `SDO_GEOMETRY` 列（普通 PostgreSQL 则识别唯一的 GeoJSON 文本列）；省略 `-o/--output` 时，默认写出 `<table>.geojson`；暂不支持任意 SQL 查询导出。
 - 自动推导的数据库表名必须是合法标识符：可包含字母、数字、下划线，不能以数字开头；支持中文名，不支持空格和连字符。
-- SQL Server 导入/导出依赖 `mssql` 包，并兼容 `mssql@11` 的 CommonJS 默认导出形态。旧版 SQL Server TLS 配置可在连接串中追加 `Encrypt=false`，或在服务器启用 TLS 1.2；`TrustServerCertificate=true` 只跳过证书校验，不会关闭加密。
+- SQL Server 导入/导出依赖 `mssql` 包，并兼容 `mssql@11` 的 CommonJS 默认导出形态。旧版 SQL Server TLS 配置可在连接串中追加 `Encrypt=false`，或在服务器启用 TLS 1.2；`TrustServerCertificate=true` 只跳过证书校验，不会关闭加密。地址为 IP 时 CLI 会自动追加 `Encrypt=false`（已显式指定 `Encrypt=` 时不改动）。
+- MySQL/MariaDB 导入/导出依赖 `mysql2`。SRID 4326 下 MySQL 使用「纬度 经度」轴序，CLI 会在写入时交换坐标、导出时还原；其他 SRID 不做交换。
+- Oracle 导入/导出依赖 `oracledb` Thin 模式（无需安装 Oracle 客户端），直接绑定 `MDSYS.SDO_GEOMETRY` 对象，避免超过 4000 字节的 WKT 触发 `ORA-01461`。表和列名统一按大写处理；CLOB 属性列按字符串读取。
 - 编码识别可恢复 `.cpg` 错写 UTF-8、TAB `Neutral` 但实际为 GBK/GB18030 的属性文本。若源数据导出时已经把字符替换成字面量 `?`，或 DBF 11 字节字段名限制把中文截断到半个字符，工具无法反推出原字符。
 - MapInfo TAB 写出使用原生 v300 格式，无需 GDAL。MultiLineString/MultiPolygon 会合并为单一对象；如需真正的多部分输出，请拆分为单独的 Feature。
 - CSV 写出会把几何保存为单个 `wkt` 列。

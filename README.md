@@ -10,7 +10,7 @@
 - Convert supported inputs to GeoJSON, KML, KMZ (read-only), GPX, ESRI JSON, CSV/WKT, Shapefile, MapInfo MIF, GeoPackage, FlatGeobuf, GML, or MongoDB. MapInfo TAB writing is available when GDAL `ogr2ogr` is installed.
 - Stream large GeoJSON files to GeoJSON/KML/GPX without loading the whole file into memory.
 - Generate standard XYZ Mapbox Vector Tile (`.pbf`) directories from supported vector inputs.
-- Import vector files into PostgreSQL/PostGIS, SQL Server, or MongoDB, and export geometry tables/collections back to vector files.
+- Import vector files into PostgreSQL/PostGIS (with a plain-PostgreSQL text fallback), SQL Server, MySQL, MariaDB, Oracle, or MongoDB, and export geometry tables/collections back to vector files.
 - Read Shapefile DBF attributes record-by-record, including DBF files larger than 2 GiB, and decode Chinese field names from `.cpg` or corrected content detection when `.cpg` is mislabeled.
 - Preserve common metadata such as CRS, bbox, attributes, and parser-specific details.
 - Transform coordinates between WGS84, WebMercator, CGCS2000, GCJ-02, BD-09, and supported `EPSG:xxxx` definitions.
@@ -112,6 +112,15 @@ gis db-import input.shp --db postgresql --connection "$POSTGIS_URL" --table publ
 gis db-export --db sqlserver --connection "$MSSQL_URL" --table dbo.roads
 gis db-export --db sqlserver --connection "$MSSQL_URL" --table dbo.roads -o roads.shp -t shapefile
 
+# MySQL / MariaDB import/export (geometry columns via WKB)
+gis db-import roads.shp --db mysql --connection "$MYSQL_URL" --table dbstudio_test.roads --srid 4326
+gis db-import roads.shp --db mariadb --connection "$MARIADB_URL" --table dbstudio_test.roads
+gis db-export --db mysql --connection "$MYSQL_URL" --table dbstudio_test.roads -o roads.geojson
+
+# Oracle import/export (MDSYS.SDO_GEOMETRY)
+gis db-import roads.shp --db oracle --connection "$ORACLE_URL" --table SYSTEM.ROADS --srid 4326
+gis db-export --db oracle --connection "$ORACLE_URL" --table SYSTEM.ROADS -o roads.geojson
+
 # MongoDB import/export (GeoJSON collections)
 gis db-import input.geojson --db mongodb --connection "$MONGO_URI" --table gis.features
 gis db-export --db mongodb --connection "$MONGO_URI" --table gis.features -o output.geojson
@@ -157,8 +166,11 @@ node dist/cli.js --help
 | GML | `.gml` | Yes | Yes | OGC Geography Markup Language; supports GML 2/3 geometry types and feature collections. |
 | KMZ | `.kmz` | Yes | Yes | ZIP archive containing `doc.kml`; KML is extracted and parsed using the same KML handler. Writing repacks `doc.kml` into a ZIP. |
 | PostgreSQL/PostGIS | geometry tables | Yes | Yes | Uses WKB via `ST_AsBinary` and `ST_GeomFromWKB`; connection from `--connection` or `GIS_READ_PG_CONNECTION`. |
+| PostgreSQL (no PostGIS) | GeoJSON text columns | Yes | Yes | Automatic fallback stores geometry as GeoJSON text when the `geometry` type is unavailable; text columns whose name contains `geo` are auto-detected on export. |
+| MySQL / MariaDB | geometry tables | Yes | Yes | Uses WKB via `ST_AsBinary`/`ST_GeomFromWKB`; SRID 4326 uses lat/lon axis order and is swapped automatically; connections from `--connection`, `GIS_READ_MYSQL_CONNECTION`, or `GIS_READ_MARIADB_CONNECTION`. |
+| Oracle | `MDSYS.SDO_GEOMETRY` tables | Yes | Yes | Binds SDO_GEOMETRY objects directly (no WKT 4000-byte limit); identifiers are upper-cased; connection from `--connection` or `GIS_READ_ORACLE_CONNECTION`. |
 | MongoDB | GeoJSON collections | Yes | Yes | Stores features as GeoJSON documents; supports `db.collection` or explicit `--db-name`. |
-| SQL Server | geometry tables | Yes | Yes | Uses WKB via `STAsBinary()` and `geometry::STGeomFromWKB`; connection from `--connection` or `GIS_READ_MSSQL_CONNECTION`. |
+| SQL Server | geometry tables | Yes | Yes | Uses WKB via `STAsBinary()` and `geometry::STGeomFromWKB`; connection from `--connection` or `GIS_READ_MSSQL_CONNECTION`. IP hosts automatically add `Encrypt=false` to avoid TLS SNI errors. |
 
 ## Library Usage
 
@@ -277,7 +289,7 @@ npm start -- info input.geojson
 npm pack
 ```
 
-The test suite covers parser behavior, CLI conversion behavior, vector tile generation, database SQL/WKB behavior, streaming GeoJSON, CRS transforms, encoding detection, and error handling. Set `GIS_READ_TEST_PG_CONNECTION` to run the optional live PostGIS integration test.
+The test suite covers parser behavior, CLI conversion behavior, vector tile generation, database SQL/WKB/SDO behavior, streaming GeoJSON, CRS transforms, encoding detection, and error handling. Set `GIS_READ_TEST_PG_CONNECTION`, `GIS_READ_TEST_PLAIN_PG_CONNECTION`, `GIS_READ_TEST_MSSQL_CONNECTION`, `GIS_READ_TEST_MYSQL_CONNECTION`, `GIS_READ_TEST_MARIADB_CONNECTION`, `GIS_READ_TEST_ORACLE_CONNECTION`, or `GIS_READ_TEST_MONGO_CONNECTION` to enable the corresponding live import/export integration tests.
 
 ## Packaging
 
@@ -323,7 +335,7 @@ No `npm install` or internet connection is required on the target server. Only `
 The offline package bundles:
 - All pure JavaScript dependencies via esbuild
 - `sql.js` WASM file for GeoPackage support
-- `mssql`/`pg` are optional (only needed for database import/export)
+- `pg`/`mssql`/`mysql2`/`oracledb` are optional (only needed for database import/export)
 
 Source repository: <https://github.com/younggis/gis-read>
 
@@ -352,9 +364,11 @@ test/
 - Vector tile input is parsed into memory before tiling; use `--threads` to parallelize tile encoding across worker threads.
 - Database import auto-creates geometry tables and fails if the target table already exists; when `--table` is omitted, the input filename without extension is used as the table name.
 - Imported attribute columns are sanitized and de-duplicated case-insensitively; source fields such as `ID` that collide with the internal `id` primary key are written as `ID_1`.
-- Database export accepts a table name plus optional `--where`; when `--geom-column` is omitted, it auto-detects the only `geometry`/`geography` column. When `-o/--output` is omitted, output defaults to `<table>.geojson`. Arbitrary SQL export is not included.
+- Database export accepts a table name plus optional `--where`; when `--geom-column` is omitted, it auto-detects the only `geometry`/`geography`/`SDO_GEOMETRY` column (or the single GeoJSON text column on plain PostgreSQL). When `-o/--output` is omitted, output defaults to `<table>.geojson`. Arbitrary SQL export is not included.
 - Derived database table names must be valid identifiers: letters/numbers/underscore, not starting with a number. Chinese letters are accepted; spaces and hyphens are rejected.
-- SQL Server import/export uses the `mssql` package and supports the CommonJS default export shape used by `mssql@11`. For older SQL Server TLS setups, add `Encrypt=false` to the connection string or enable TLS 1.2 on the server; `TrustServerCertificate=true` skips certificate validation but does not disable encryption.
+- SQL Server import/export uses the `mssql` package and supports the CommonJS default export shape used by `mssql@11`. For older SQL Server TLS setups, add `Encrypt=false` to the connection string or enable TLS 1.2 on the server; `TrustServerCertificate=true` skips certificate validation but does not disable encryption. When the server is a literal IP address, `gis` adds `Encrypt=false` automatically unless `Encrypt=` is already present.
+- MySQL/MariaDB import/export uses `mysql2` and stores geometry with `ST_GeomFromWKB`/`ST_AsBinary`. With SRID 4326, MySQL expects lat/lon axis order, so coordinates are swapped on write and restored on export; other SRIDs are left unchanged.
+- Oracle import/export uses `oracledb` Thin mode (no Oracle client install) and binds `MDSYS.SDO_GEOMETRY` objects directly, avoiding the `ORA-01461` limit of WKT strings over 4000 bytes. Table and column identifiers are upper-cased, so quoted mixed-case tables can be dropped/exported normally. CLOB attribute columns are fetched as strings.
 - Encoding detection can recover mislabeled UTF-8 `.cpg` files and `Neutral` TAB headers when the original DBF/DAT bytes still contain Chinese text. Characters already replaced with literal `?` by the source exporter, or DBF field names truncated mid-character by the 11-byte dBASE name limit, cannot be reconstructed.
 - MapInfo TAB output writes v300 format natively without GDAL. Multi-part geometries (MultiLineString, MultiPolygon) are merged into single objects; for true multi-part output, split into separate features.
 - CSV output stores geometry as WKT in a single `wkt` column.

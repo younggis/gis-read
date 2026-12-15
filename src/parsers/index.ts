@@ -157,6 +157,7 @@ export { formatBytes, formatDuration, withErrorBoundary, readFileMaybeStream, st
 export {
   importFileToDatabase,
   exportDatabaseTable,
+  normalizeDatabaseKind,
   readDatabaseTable,
   writeDatabaseTable,
   inferDatabaseOutputPathFromTable,

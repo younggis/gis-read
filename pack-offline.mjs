@@ -1,8 +1,8 @@
 /**
  * Create a self-contained npm package for offline deployment.
  *
- * Database drivers (pg, mssql) are installed into node_modules inside the
- * package so the offline server needs no network access.
+ * Database drivers (pg, mssql, mysql2, oracledb) are installed into node_modules
+ * inside the package so the offline server needs no network access.
  *
  * Usage:
  *   node pack-offline.mjs
@@ -73,10 +73,10 @@ for (const file of ['dist', 'README.md', 'read.md', '操作手册.md', 'LICENSE'
 // Write offline package.json into staging/package/
 fs.writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify(offlinePkg, null, 2));
 
-// 6. Install database drivers (pg, mssql) into staging/package/node_modules
+// 6. Install database drivers into staging/package/node_modules
 //    so they ship inside the tarball — no network needed on the server.
 const dbDrivers = Object.entries(pkg.dependencies ?? {})
-  .filter(([name]) => name === 'pg' || name === 'mssql')
+  .filter(([name]) => ['pg', 'mssql', 'mysql2', 'oracledb'].includes(name))
   .map(([name, ver]) => `${name}@${ver}`);
 
 if (dbDrivers.length > 0) {

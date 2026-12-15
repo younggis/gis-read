@@ -1,6 +1,6 @@
 /**
  * Bundle all pure-JS dependencies into dist/ for offline deployment.
- * mssql/pg are excluded (optional database features).
+ * Database drivers (pg, mssql, mysql2, oracledb) are excluded (optional features).
  * sql.js WASM file is copied separately.
  */
 import * as esbuild from 'esbuild';
@@ -11,6 +11,9 @@ const external = [
   // Database drivers — optional, only for db-import/export
   'mssql',
   'pg',
+  'mysql2',
+  'mysql2/promise',
+  'oracledb',
   // Node.js built-in modules (must be external for ESM bundle)
   'node:events', 'node:path', 'node:fs', 'node:os', 'node:url', 'node:util',
   'node:crypto', 'node:stream', 'node:buffer', 'node:http', 'node:https',
@@ -69,4 +72,4 @@ if (fs.existsSync(sqlJsWasm)) {
   console.log('Copied sql-wasm.wasm to dist/');
 }
 
-console.log('Bundle complete. dist/ is self-contained (except mssql/pg for database features).');
+console.log('Bundle complete. dist/ is self-contained (except pg/mssql/mysql2/oracledb for database features).');

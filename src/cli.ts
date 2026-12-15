@@ -39,6 +39,7 @@ import {
   writeThreeDTiles,
   importFileToDatabase,
   exportDatabaseTable,
+  normalizeDatabaseKind,
   parseGeoJSONStream,
   formatKMLPlacemarkLines,
   parseGeoPackageLayers,
@@ -533,12 +534,12 @@ program
 
 program
   .command('db-import')
-  .description('Import a supported vector file into a PostgreSQL/PostGIS, SQL Server, or MongoDB collection.')
+  .description('Import a supported vector file into PostgreSQL/PostGIS, SQL Server, MySQL, MariaDB, Oracle, or MongoDB.')
   .argument('<input>', 'input GIS file')
-  .requiredOption('--db <db>', 'database type: postgresql, sqlserver, or mongodb')
+  .requiredOption('--db <db>', 'database type: postgresql, sqlserver, mysql, mariadb, oracle, or mongodb')
   .option('--connection <connection>', 'database connection string')
   .option('--table <schema.table>', 'target table or collection name; defaults to the input filename without extension')
-  .option('--geom-column <name>', 'geometry column name (postgresql/sqlserver only)', 'geom')
+  .option('--geom-column <name>', 'geometry column name (SQL databases; defaults to geom)', 'geom')
   .option('--srid <n>', 'target geometry SRID', (v) => Number(v), 4326)
   .option('--from-crs <crs>', 'source CRS before optional reprojection')
   .option('--to-crs <crs>', 'target CRS before import')
@@ -560,7 +561,7 @@ program
   ) => {
     const done = log.startTimer('db-import');
     const summary = await importFileToDatabase(input, {
-      db: normalizeDbKind(opts.db),
+      db: normalizeDatabaseKind(opts.db),
       connection: opts.connection,
       table: opts.table,
       geomColumn: opts.geomColumn,
@@ -581,14 +582,14 @@ program
 
 program
   .command('db-export')
-  .description('Export a PostgreSQL/PostGIS, SQL Server, or MongoDB collection to a supported vector file.')
-  .requiredOption('--db <db>', 'database type: postgresql, sqlserver, or mongodb')
+  .description('Export a PostgreSQL/PostGIS, SQL Server, MySQL, MariaDB, Oracle, or MongoDB table to a supported vector file.')
+  .requiredOption('--db <db>', 'database type: postgresql, sqlserver, mysql, mariadb, oracle, or mongodb')
   .option('--connection <connection>', 'database connection string')
   .requiredOption('--table <schema.table|db.collection>', 'source table or collection name')
   .option('-o, --output <file>', 'output vector file; defaults to <table>.geojson')
   .option('-t, --to <format>', 'force output format')
   .option('--geom-column <name>', 'geometry column name; auto-detected when omitted')
-  .option('--where <sql>', 'optional SQL WHERE clause without the WHERE keyword (postgresql/sqlserver only)')
+  .option('--where <sql>', 'optional SQL WHERE clause without the WHERE keyword (SQL databases)')
   .option('--db-name <name>', 'MongoDB database name; overrides the db inferred from the connection URI')
   .action(async (opts: {
     db: DatabaseKind;
@@ -602,7 +603,7 @@ program
   }) => {
     const done = log.startTimer('db-export');
     const summary = await exportDatabaseTable({
-      db: normalizeDbKind(opts.db),
+      db: normalizeDatabaseKind(opts.db),
       connection: opts.connection,
       table: opts.table,
       outputPath: opts.output,
@@ -831,11 +832,6 @@ function gpxForFeature(f: any, precision: number): string {
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function normalizeDbKind(db: string): DatabaseKind {
-  if (db === 'postgresql' || db === 'sqlserver' || db === 'mongodb') return db;
-  throw new Error(`Unsupported database "${db}". Use postgresql, sqlserver, or mongodb.`);
 }
 
 // --- Main: route through error boundary -----------------------------------
