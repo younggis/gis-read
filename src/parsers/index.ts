@@ -27,6 +27,7 @@ import { writeMIF } from './mif.js';
 import { writeShapefile } from './shapefile-writer.js';
 import { writeTAB } from './tab-writer.js';
 import { writeVectorTiles, type TileOptions, type TileSummary } from './vector-tile.js';
+import { clipGeoTIFF, type RasterClipOptions, type RasterClipSummary } from './raster-clip.js';
 import { log, Logger } from '../logger.js';
 import { formatBytes } from '../io.js';
 
@@ -124,6 +125,8 @@ export async function tileFile(inputPath: string, opts: TileOptions): Promise<Ti
 
 export { writeVectorTiles, computeWebMercatorBBox, tileRangeForBBox } from './vector-tile.js';
 export type { TileOptions, TileRange, TileSummary } from './vector-tile.js';
+export { clipGeoTIFF } from './raster-clip.js';
+export type { RasterClipOptions, RasterClipSummary } from './raster-clip.js';
 export { writeTerrainTiles } from './terrain-tile.js';
 export type { TerrainTileOptions, TerrainTileSummary, TerrainEncoding } from './terrain-tile.js';
 export { writeQuantizedMeshTiles } from './quantized-mesh.js';

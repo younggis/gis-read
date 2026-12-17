@@ -33,6 +33,7 @@ import {
   writeEsriJSON,
   writeFile,
   tileFile,
+  clipGeoTIFF,
   writeTerrainTiles,
   writeQuantizedMeshTiles,
   writeTerrainCesiumTiles,
@@ -379,6 +380,43 @@ program
       minZoom: summary.minZoom,
       maxZoom: summary.maxZoom,
       output: path.resolve(summary.outputPath),
+    });
+  });
+
+program
+  .command('raster-clip')
+  .description('Clip a GeoTIFF raster by bounding box and/or polygon mask.')
+  .argument('<input>', 'input GeoTIFF file')
+  .requiredOption('-o, --output <file>', 'output GeoTIFF file')
+  .option('--bbox <minX,minY,maxX,maxY>', 'clip extent in the raster CRS (use --bbox=-1,... for negative values)')
+  .option('--mask <file>', 'vector file with Polygon/MultiPolygon features to keep')
+  .option('--mask-crs <crs>', 'CRS of the mask file (defaults to the raster CRS)')
+  .option('--bands <list>', 'comma-separated 1-based band numbers to keep (default: all)')
+  .option('--nodata <n>', 'nodata value for masked-out pixels', (v) => Number(v))
+  .action(async (input: string, opts: {
+    output: string;
+    bbox?: string;
+    mask?: string;
+    maskCrs?: string;
+    bands?: string;
+    nodata?: number;
+  }) => {
+    const done = log.startTimer('raster-clip');
+    const summary = await clipGeoTIFF(input, {
+      bbox: opts.bbox ? parseBboxOption(opts.bbox) : undefined,
+      mask: opts.mask ? parseFile(opts.mask).features : undefined,
+      maskCrs: opts.maskCrs,
+      bands: opts.bands ? opts.bands.split(',').map((band) => Number(band.trim())) : undefined,
+      nodata: opts.nodata,
+      outputPath: opts.output,
+    });
+    done('Raster clip complete', {
+      width: summary.width,
+      height: summary.height,
+      bands: summary.bands,
+      maskedPixels: summary.maskedPixels,
+      bbox: summary.bbox,
+      output: path.resolve(opts.output),
     });
   });
 
@@ -803,6 +841,19 @@ function isPortAvailable(port: number): Promise<boolean> {
     });
     tester.listen(port);
   });
+}
+
+/** Parse a `--bbox minX,minY,maxX,maxY` argument. */
+function parseBboxOption(value: string): [number, number, number, number] {
+  const parts = value.split(',').map((part) => Number(part.trim()));
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    throw new Error(`Invalid --bbox "${value}". Expected minX,minY,maxX,maxY.`);
+  }
+  const [minX, minY, maxX, maxY] = parts;
+  if (minX >= maxX || minY >= maxY) {
+    throw new Error(`Invalid --bbox "${value}". minX must be < maxX and minY must be < maxY.`);
+  }
+  return [minX, minY, maxX, maxY];
 }
 
 // --- Helpers for streaming writers ---------------------------------------

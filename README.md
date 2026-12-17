@@ -10,6 +10,7 @@
 - Convert supported inputs to GeoJSON, KML, KMZ (read-only), GPX, ESRI JSON, CSV/WKT, Shapefile, MapInfo MIF, GeoPackage, FlatGeobuf, GML, or MongoDB. MapInfo TAB writing is available when GDAL `ogr2ogr` is installed.
 - Stream large GeoJSON files to GeoJSON/KML/GPX without loading the whole file into memory.
 - Generate standard XYZ Mapbox Vector Tile (`.pbf`) directories from supported vector inputs.
+- Clip GeoTIFF rasters by bounding box and/or polygon mask, with optional band selection.
 - Import vector files into PostgreSQL/PostGIS (with a plain-PostgreSQL text fallback), SQL Server, MySQL, MariaDB, Oracle, or MongoDB, and export geometry tables/collections back to vector files.
 - Read Shapefile DBF attributes record-by-record, including DBF files larger than 2 GiB, and decode Chinese field names from `.cpg` or corrected content detection when `.cpg` is mislabeled.
 - Preserve common metadata such as CRS, bbox, attributes, and parser-specific details.
@@ -94,6 +95,11 @@ gis terrain dem.tif -o terrain --max-zoom 10 --encoding terrarium
 
 # Generate Cesium quantized-mesh-1.0 .terrain tiles from a DEM
 gis terrain-cesium dem.tif -o cesium-terrain --max-level 10 --grid-size 32
+
+# Clip a GeoTIFF raster by bbox and/or polygon mask
+gis raster-clip dem.tif -o dem-clip.tif --bbox 102,28,104,30
+gis raster-clip image.tif -o masked.tif --mask boundary.geojson --mask-crs WGS84
+gis raster-clip dem.tif -o band1.tif --bbox 102,28,104,30 --bands 1
 
 # Generate Cesium 3D Tiles (b3dm white models) from a building Shapefile
 gis 3dtiles buildings.shp -o cesium-tiles --lod 12 --default-height 12
@@ -369,6 +375,7 @@ test/
 - SQL Server import/export uses the `mssql` package and supports the CommonJS default export shape used by `mssql@11`. For older SQL Server TLS setups, add `Encrypt=false` to the connection string or enable TLS 1.2 on the server; `TrustServerCertificate=true` skips certificate validation but does not disable encryption. When the server is a literal IP address, `gis` adds `Encrypt=false` automatically unless `Encrypt=` is already present.
 - MySQL/MariaDB import/export uses `mysql2` and stores geometry with `ST_GeomFromWKB`/`ST_AsBinary`. With SRID 4326, MySQL expects lat/lon axis order, so coordinates are swapped on write and restored on export; other SRIDs are left unchanged.
 - Oracle import/export uses `oracledb` Thin mode (no Oracle client install) and binds `MDSYS.SDO_GEOMETRY` objects directly, avoiding the `ORA-01461` limit of WKT strings over 4000 bytes. Table and column identifiers are upper-cased, so quoted mixed-case tables can be dropped/exported normally. CLOB attribute columns are fetched as strings.
+- `raster-clip` reads and writes GeoTIFF only. `--bbox` is expressed in the raster's own CRS; the clipped extent is snapped to the source pixel grid. `--mask` crops to the mask bounding box (QGIS-style) and fills pixels outside the polygons with nodata (`--nodata`, or the source `GDAL_NODATA` tag). Mask coordinates are assumed to share the raster CRS unless `--mask-crs` is given. The output preserves the source CRS, sample type (including signed 16/32-bit integer DEM samples, not converted to float) and band layout (or the `--bands` subset).
 - Encoding detection can recover mislabeled UTF-8 `.cpg` files and `Neutral` TAB headers when the original DBF/DAT bytes still contain Chinese text. Characters already replaced with literal `?` by the source exporter, or DBF field names truncated mid-character by the 11-byte dBASE name limit, cannot be reconstructed.
 - MapInfo TAB output writes v300 format natively without GDAL. Multi-part geometries (MultiLineString, MultiPolygon) are merged into single objects; for true multi-part output, split into separate features.
 - CSV output stores geometry as WKT in a single `wkt` column.

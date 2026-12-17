@@ -97,6 +97,11 @@ gis terrain dem.tif -o terrain --max-zoom 10 --encoding terrarium
 # 从 DEM 生成 Cesium quantized-mesh-1.0 .terrain 切片
 gis terrain-cesium dem.tif -o cesium-terrain --max-level 10 --grid-size 32
 
+# 裁剪 GeoTIFF 栅格（按 bbox 和/或多边形掩膜）
+gis raster-clip dem.tif -o dem-clip.tif --bbox 102,28,104,30
+gis raster-clip image.tif -o masked.tif --mask boundary.geojson --mask-crs WGS84
+gis raster-clip dem.tif -o band1.tif --bbox 102,28,104,30 --bands 1
+
 # 从建筑 Shapefile 生成 Cesium 3D Tiles（b3dm 白模）
 gis 3dtiles buildings.shp -o cesium-tiles --lod 12 --default-height 12
 gis 3dtiles buildings.shp -o cesium-tiles --lod 13 --default-height 10 \
@@ -370,6 +375,7 @@ test/
 - SQL Server 导入/导出依赖 `mssql` 包，并兼容 `mssql@11` 的 CommonJS 默认导出形态。旧版 SQL Server TLS 配置可在连接串中追加 `Encrypt=false`，或在服务器启用 TLS 1.2；`TrustServerCertificate=true` 只跳过证书校验，不会关闭加密。地址为 IP 时 CLI 会自动追加 `Encrypt=false`（已显式指定 `Encrypt=` 时不改动）。
 - MySQL/MariaDB 导入/导出依赖 `mysql2`。SRID 4326 下 MySQL 使用「纬度 经度」轴序，CLI 会在写入时交换坐标、导出时还原；其他 SRID 不做交换。
 - Oracle 导入/导出依赖 `oracledb` Thin 模式（无需安装 Oracle 客户端），直接绑定 `MDSYS.SDO_GEOMETRY` 对象，避免超过 4000 字节的 WKT 触发 `ORA-01461`。表和列名统一按大写处理；CLOB 属性列按字符串读取。
+- `raster-clip` 目前只读写 GeoTIFF。`--bbox` 使用栅格自身的 CRS，裁剪范围会对齐到源像素网格；`--mask` 会把范围裁剪到掩膜外包框（与 QGIS 行为一致），多边形之外的像素填充为 nodata（`--nodata` 或源文件 `GDAL_NODATA`）。掩膜坐标默认与栅格同 CRS，可用 `--mask-crs` 指定并自动重投影。输出保留源 CRS、样本类型（包括有符号 16/32 位整型 DEM，不会被转成浮点）和波段布局（或 `--bands` 选中的子集）。
 - 编码识别可恢复 `.cpg` 错写 UTF-8、TAB `Neutral` 但实际为 GBK/GB18030 的属性文本。若源数据导出时已经把字符替换成字面量 `?`，或 DBF 11 字节字段名限制把中文截断到半个字符，工具无法反推出原字符。
 - MapInfo TAB 写出使用原生 v300 格式，无需 GDAL。MultiLineString/MultiPolygon 会合并为单一对象；如需真正的多部分输出，请拆分为单独的 Feature。
 - CSV 写出会把几何保存为单个 `wkt` 列。
